@@ -1,0 +1,37 @@
+posts: list[dict] = [
+    {
+        "id": 1,
+        "author": "Corey Schafer",
+        "title": "FastAPI is Awesome",
+        "content": "This framework is great for building APIs.",
+        "date_posted": "April 20, 2025"
+    },
+    {
+        "id": 2,
+        "author": "Jane Doe",
+        "title": "Python is Great",
+        "content": "Python is a great programming language.",
+        "date_posted": "April 21, 2025"
+    },
+    {
+        "id": 3,
+        "author": "John Smith",
+        "title": "Learning FastAPI",
+        "content": "FastAPI makes building APIs simple.",
+        "date_posted": "April 22, 2025"
+    },
+    {
+        "id": 4,
+        "author": "Alex Brown",
+        "title": "Python Lists and Dictionaries",
+        "content": "Lists and dictionaries are important Python data structures.",
+        "date_posted": "April 23, 2025"
+    },
+    {
+        "id": 5,
+        "author": "Sarah Wilson",
+        "title": "Backend Development",
+        "content": "Python is commonly used for backend development.",
+        "date_posted": "April 24, 2025"
+    }
+]
