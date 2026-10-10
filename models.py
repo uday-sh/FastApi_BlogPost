@@ -1,4 +1,3 @@
-## models.py
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -21,7 +20,9 @@ class User(Base):
         default=None,
     )
 
-    posts: Mapped[list[Post]] = relationship(back_populates="author", cascade="all, delete-orphan",
+    posts: Mapped[list[Post]] = relationship(
+        back_populates="author",
+        cascade="all, delete-orphan",
     )
 
     @property
@@ -48,4 +49,3 @@ class Post(Base):
     )
 
     author: Mapped[User] = relationship(back_populates="posts")
-
