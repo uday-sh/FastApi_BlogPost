@@ -1,77 +1,177 @@
-from fastapi import FastAPI, Request, HTTPException , status
-from fastapi.responses import HTMLResponse
+from contextlib import asynccontextmanager
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-app = FastAPI()
+import models
+from database import Base, engine, get_db
+from routers import posts, users
 
+
+# Makes this function handle FastAPI startup and shutdown
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Startup
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+    # Shutdown
+    await engine.dispose()
+
+
+# Creates the FastAPI application and connects the lifespan function
+app = FastAPI(lifespan=lifespan)
+
+
+# Serves files like CSS, JavaScript and images from the static folder
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
+# Serves uploaded/media files from the media folder
+app.mount("/media", StaticFiles(directory="media"), name="media")
+
+
+# Tells FastAPI where the Jinja2 HTML templates are stored
 templates = Jinja2Templates(directory="templates")
 
-posts: list[dict] = [
-    {
-        "id": 1,
-        "author": "Corey Schafer",
-        "title": "FastAPI is Awesome",
-        "content": "This framework is great for building APIs.",
-        "date_posted": "April 20, 2025"
-    },
-    {
-        "id": 2,
-        "author": "Jane Doe",
-        "title": "Python is Great",
-        "content": "Python is a great programming language.",
-        "date_posted": "April 21, 2025"
-    },
-    {
-        "id": 3,
-        "author": "John Smith",
-        "title": "Learning FastAPI",
-        "content": "FastAPI makes building APIs simple.",
-        "date_posted": "April 22, 2025"
-    },
-    {
-        "id": 4,
-        "author": "Alex Brown",
-        "title": "Python Lists and Dictionaries",
-        "content": "Lists and dictionaries are important Python data structures.",
-        "date_posted": "April 23, 2025"
-    },
-    {
-        "id": 5,
-        "author": "Sarah Wilson",
-        "title": "Backend Development",
-        "content": "Python is commonly used for backend development.",
-        "date_posted": "April 24, 2025"
-    }
-]
+
+# Includes all user-related API routes under /api/users
+app.include_router(users.router, prefix="/api/users", tags=["users"])
+
+# Includes all post-related API routes under /api/posts
+app.include_router(posts.router, prefix="/api/posts", tags=["posts"])
 
 
-@app.get("/", include_in_schema=False)
-@app.get("/posts", include_in_schema=False)
-def home(request: Request):
+# Handles GET requests for the home page "/"
+# include_in_schema=False keeps this HTML page out of Swagger/OpenAPI docs
+# name="home" gives this route the name "home"
+@app.get("/", include_in_schema=False, name="home")
+
+# Also allows "/posts" to use the same home() function
+@app.get("/posts", include_in_schema=False, name="posts")
+async def home(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
+    result = await db.execute(
+        select(models.Post)
+        .options(selectinload(models.Post.author))
+        .order_by(models.Post.date_posted.desc()),
+    )
+    posts = result.scalars().all()
     return templates.TemplateResponse(
         request,
         "home.html",
-        {"posts": posts, "title": "Home"}
+        {"posts": posts, "title": "Home"},
     )
 
 
-
-
-@app.get("/api/posts", include_in_schema=False)
-def get_posts():
-    return posts
-
+# Handles GET requests for an individual post page
+# {post_id} is taken from the URL and passed to the function
 @app.get("/posts/{post_id}", include_in_schema=False)
-def get_page(request: Request, post_id: int):
-    for post in posts:
-        if post["id"] == post_id:
-            title = post["title"][:50]
-            return templates.TemplateResponse(
-                request,
-                "post.html",
-                {"post": post, "title": title}
-            )
+async def post_page(
+    request: Request,
+    post_id: int,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    result = await db.execute(
+        select(models.Post)
+        .options(selectinload(models.Post.author))
+        .where(models.Post.id == post_id),
+    )
+    post = result.scalars().first()
+    if post:
+        title = post.title[:50]
+        return templates.TemplateResponse(
+            request,
+            "post.html",
+            {"post": post, "title": title},
+        )
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+
+
+# Handles GET requests for all posts belonging to a specific user
+# {user_id} is taken from the URL
+# name="user_posts" gives this route a name for URL generation
+@app.get("/users/{user_id}/posts", include_in_schema=False, name="user_posts")
+async def user_posts_page(
+    request: Request,
+    user_id: int,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
+    user = result.scalars().first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    result = await db.execute(
+        select(models.Post)
+        .options(selectinload(models.Post.author))
+        .where(models.Post.user_id == user_id).
+        order_by(models.Post.date_posted.desc()),
+    )
+    posts = result.scalars().all()
+    return templates.TemplateResponse(
+        request,
+        "user_posts.html",
+        {"posts": posts, "user": user, "title": f"{user.username}'s Posts"},
+    )
+
+
+# Registers a custom exception handler for HTTP errors
+# StarletteHTTPException catches HTTP exceptions raised by Starlette/FastAPI
+@app.exception_handler(StarletteHTTPException)
+async def general_http_exception_handler(
+    request: Request,
+    exception: StarletteHTTPException,
+):
+    if request.url.path.startswith("/api"):
+        return await http_exception_handler(request, exception)
+
+    message = (
+        exception.detail
+        if exception.detail
+        else "An error occurred. Please check your request and try again."
+    )
+
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        {
+            "status_code": exception.status_code,
+            "title": exception.status_code,
+            "message": message,
+        },
+        status_code=exception.status_code,
+    )
+
+
+# Registers a custom handler for request validation errors
+# RequestValidationError happens when incoming data fails FastAPI/Pydantic validation
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exception: RequestValidationError,
+):
+    if request.url.path.startswith("/api"):
+        return await request_validation_exception_handler(request, exception)
+
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        {
+            "status_code": status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "title": status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "message": "Invalid request. Please check your input and try again.",
+        },
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
