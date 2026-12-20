@@ -14,6 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config import settings
 from database import get_db
 
+import hashlib
+import secrets
+
 password_hash = PasswordHash.recommended()
 
 
@@ -24,6 +27,13 @@ def hash_password(password:str) -> str:
 
 def verify_password(plain_password: str, hashed_password:str) ->bool:
   return password_hash.verify(plain_password, hashed_password)
+
+def generate_reset_token() ->str:
+    return secrets.token_urlsafe(32)
+
+def hash_reset_token(token: str):
+    return hashlib.sha256(token.encode()).hexdigest()
+## hey so remember this thing that we used sha256 not argon bcz our token are already randomized so brute attacks on them is almost impossible and also its a fast option 
 
 
 ## create_access_token
