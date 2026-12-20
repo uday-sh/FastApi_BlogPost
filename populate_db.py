@@ -6,7 +6,7 @@ import httpx
 from sqlalchemy import delete, select, update
 
 import models
-from database import Base, AsyncSessionLocal, engine
+from database import AsyncSessionLocal, engine
 from image_utils import PROFILE_PICS_DIR
 from main import app
 
@@ -283,19 +283,6 @@ async def update_post_dates() -> None:
 
 
 async def populate() -> None:
-    # Create database tables before trying to clear or populate them
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    transport = httpx.ASGITransport(app=app)
-
-    async with httpx.AsyncClient(
-        transport=transport,
-        base_url="http://localhost",
-    ) as client:
-        await clear_existing_data()
-
-        # Keep the rest of your existing code unchanged
     transport = httpx.ASGITransport(app=app)
 
     async with httpx.AsyncClient(
@@ -394,4 +381,7 @@ async def populate() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(populate())
+    asyncio.run(
+        populate(),
+        loop_factory=asyncio.SelectorEventLoop
+    )
